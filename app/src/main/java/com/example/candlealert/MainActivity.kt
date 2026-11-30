@@ -2031,6 +2031,49 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun showEconomicApiKeySettings() {
+        settingsVisible = true
+        settingsSubpageVisible = true
+        val root = base()
+        root.addView(text("Economic Calendar API Key", 23f).apply { typeface = Typeface.DEFAULT_BOLD })
+        root.addView(text("The News provider now requires an API key. Create a Finance Calendar account, request/activate API access, then paste your key here. The key stays on this device and is not committed to GitHub.", 13f, muted).apply {
+            setPadding(0, dp(8), 0, dp(14))
+        })
+        val input = EditText(this).apply {
+            hint = "Paste Finance Calendar API key"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString("finance_calendar_api_key", ""))
+        }
+        val card = panel()
+        card.addView(input, lp(-1, 58))
+        root.addView(card, lp(-1, -2).apply { setMargins(0, 0, 0, dp(10)) })
+        root.addView(smallButton("Save API Key", true).apply {
+            setOnClickListener {
+                val value = input.text.toString().trim()
+                if (value.isBlank()) {
+                    prefs.edit().remove("finance_calendar_api_key").apply()
+                    Toast.makeText(this@MainActivity, "API key cleared.", Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.edit().putString("finance_calendar_api_key", value).apply()
+                    Toast.makeText(this@MainActivity, "API key saved on this device.", Toast.LENGTH_SHORT).show()
+                }
+                economicAttempted = false
+                economicError = null
+                economicEvents = emptyList()
+                showSettings()
+            }
+        }, lp(-1, 48).apply { setMargins(0, 0, 0, dp(10)) })
+        root.addView(text("Get API access: https://www.financecalendar.com/api/", 12f, accent).apply {
+            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.financecalendar.com/api/"))) }
+            setPadding(0, dp(4), 0, dp(14))
+        })
+        root.addView(Space(this), lp(1, 0).apply { weight = 1f })
+        root.addView(smallButton("Back to Settings").apply { setOnClickListener { showSettings() } }, lp(-1, 48))
+        addBottom(root, "settings")
+        setContentView(root)
+    }
+
     private fun loadEconomicEvents() {
         if (economicLoading) return
         economicLoading = true
@@ -2038,7 +2081,7 @@ class MainActivity : AppCompatActivity() {
         economicError = null
         val from = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
         val to = from.plusDays(30)
-        EconomicCalendarRepository.load(from, to) { result ->
+        val apiKey = prefs.getString("finance_calendar_api_key", "").orEmpty()\n        EconomicCalendarRepository.load(from, to, apiKey) { result ->
             runOnUiThread {
                 economicLoading = false
                 result.onSuccess {
@@ -2203,7 +2246,7 @@ class MainActivity : AppCompatActivity() {
             Triple("Open Market", "Broker candle starts at $openMarketValue", "market"),
             Triple("Clock Time Zone", clockTimeZoneSummary(), "time"),
             Triple("Theme", themeValue, "settings"),
-            Triple("Google Sheets Journal", sheetValue, "index"),
+            Triple("Google Sheets Journal", sheetValue, "index"),\n            Triple("Economic Calendar API Key", if (prefs.getString("finance_calendar_api_key", "").orEmpty().isBlank()) "Required to load News" else "API key saved", "index"),
             Triple("Open App on Notification", appValue, "forex"),
             Triple("Exact Alarm Permission", alarmValue, "time")
         )
@@ -2236,7 +2279,7 @@ class MainActivity : AppCompatActivity() {
                     "Open Market" -> chooseOpenMarket()
                     "Theme" -> showThemeSettings()
                     "Clock Time Zone" -> showTimeZoneSettings()
-                    "Google Sheets Journal" -> showGoogleSheetsSettings()
+                    "Google Sheets Journal" -> showGoogleSheetsSettings()\n                    "Economic Calendar API Key" -> showEconomicApiKeySettings()
                     "Open App on Notification" -> chooseNotificationApp()
                     "Exact Alarm Permission" -> if (android.os.Build.VERSION.SDK_INT >= 31) {
                         startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
