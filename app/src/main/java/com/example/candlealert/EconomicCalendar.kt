@@ -49,7 +49,7 @@ data class EconomicEvent(
 object EconomicCalendarRepository {
     private const val BASE = "https://www.financecalendar.com/wp-json/fc/v1/calendar"
 
-    fun load(from: LocalDate, to: LocalDate, callback: (Result<List<EconomicEvent>>) -> Unit) {
+    fun load(from: LocalDate, to: LocalDate, apiKey: String, callback: (Result<List<EconomicEvent>>) -> Unit) {
         thread(name = "economic-calendar") {
             val result = runCatching {
                 require(!to.isBefore(from)) { "Invalid date range" }
@@ -59,7 +59,7 @@ object EconomicCalendarRepository {
                     connectTimeout = 12000
                     readTimeout = 15000
                     setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "CandleAlert-Android")
+                    setRequestProperty("User-Agent", "CandleAlert-Android")\n                    setRequestProperty("X-API-Key", apiKey.trim())
                 }
                 try {
                     val status = connection.responseCode
