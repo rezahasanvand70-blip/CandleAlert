@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(b)
         // Activity context is only attached after the constructor has completed.
         // Load preference-backed fields here, not in property initializers.
-        economicDays = prefs.getInt("news_filter_days", 7).let { saved -> if (saved in listOf(1, 7, 14, 30)) saved else 7 }
+        economicDays = prefs.getInt("news_filter_days", 7).let { saved -> if (saved in listOf(1, 7)) saved else 7 }
         economicImpact = prefs.getString("news_filter_impact", "All impact") ?: "All impact"
         economicCountry = prefs.getString("news_filter_country", "All countries") ?: "All countries"
         applyNightModePreference()
@@ -1853,7 +1853,7 @@ class MainActivity : AppCompatActivity() {
         if (refresh || !economicAttempted) loadEconomicEvents()
         // Re-read persisted filters whenever the News screen is opened, so returning
         // from another section or recreating the activity restores the same selections.
-        economicDays = prefs.getInt("news_filter_days", economicDays).let { if (it in listOf(1, 7, 14, 30)) it else 7 }
+        economicDays = prefs.getInt("news_filter_days", economicDays).let { if (it in listOf(1, 7)) it else 7 }
         economicImpact = prefs.getString("news_filter_impact", economicImpact) ?: "All impact"
         economicCountry = prefs.getString("news_filter_country", economicCountry) ?: "All countries"
         val root = LinearLayout(this).apply {
@@ -1862,7 +1862,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(bg)
         }
         root.addView(text("News", 23f).apply { typeface = Typeface.DEFAULT_BOLD })
-        root.addView(text("Scheduled market-moving releases • times in ${java.time.ZoneId.systemDefault().id}", 12f, muted).apply {
+        root.addView(text("Forex Factory weekly releases • times in ${java.time.ZoneId.systemDefault().id}", 12f, muted).apply {
             setPadding(0, dp(4), 0, dp(12))
         })
 
@@ -1894,7 +1894,7 @@ class MainActivity : AppCompatActivity() {
             return spinner
         }
         val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val dayOptions = listOf("Today" to 1, "7 days" to 7, "14 days" to 14, "30 days" to 30)
+        val dayOptions = listOf("Today" to 1, "This week" to 7)
         val daySpinner = filterSpinner(dayOptions.map { it.first }, dayOptions.firstOrNull { it.second == economicDays }?.first ?: "7 days") {
             economicDays = dayOptions.firstOrNull { pair -> pair.first == it }?.second ?: 7
             prefs.edit().putInt("news_filter_days", economicDays).apply()
@@ -1943,13 +1943,22 @@ class MainActivity : AppCompatActivity() {
             val until = if (economicDays == 1) {
                 java.time.LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant()
             } else {
-                now.plusSeconds(economicDays * 86400L)
+                java.time.LocalDate.now(zone)
+                    .with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+                    .plusDays(1).atStartOfDay(zone).toInstant()
             }
             val filtered = economicEvents.filter { event ->
                 val instant = runCatching { java.time.Instant.parse(event.timeUtc) }.getOrNull()
                 val impactOk = economicImpact == "All impact" || event.impact.equals(economicImpact, true)
                 val countryOk = economicCountry == "All countries" || eventRegionLabel(event) == economicCountry
-                instant != null && !instant.isBefore(now) && instant.isBefore(until) && impactOk && countryOk
+                val timeOk = if (event.timeNote.isNotBlank() && instant != null) {
+                    val eventDate = instant.atZone(zone).toLocalDate()
+                    !eventDate.isBefore(java.time.LocalDate.now(zone)) &&
+                        eventDate.isBefore(until.atZone(zone).toLocalDate())
+                } else {
+                    instant != null && !instant.isBefore(now) && instant.isBefore(until)
+                }
+                timeOk && impactOk && countryOk
             }
             content.addView(text("${filtered.size} scheduled events", 12f, muted).apply {
                 setPadding(dp(2), dp(6), dp(2), dp(8))
@@ -1957,7 +1966,7 @@ class MainActivity : AppCompatActivity() {
             if (filtered.isEmpty()) {
                 content.addView(panel().apply {
                     addView(text("No events match these filters", 16f).apply { gravity = Gravity.CENTER })
-                    addView(text("Try a wider date range or another impact level.", 12f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                    addView(text("Check the impact and country filters, then refresh.", 12f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
                 }, lp(-1, 100).apply { setMargins(0, dp(4), 0, dp(8)) })
             }
             filtered.forEach { event ->
@@ -2005,8 +2014,16 @@ class MainActivity : AppCompatActivity() {
                 }
                 val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 val hasAlarm = EconomicAlertScheduler.hasAlarm(this@MainActivity, event.id)
-                actions.addView(smallButton(if (hasAlarm) "✓  Alarm set" else "＋  Set alarm", hasAlarm).apply {
-                    setOnClickListener { chooseEconomicAlarm(event) }
+                actions.addView(smallButton(
+                    when {
+                        event.timeNote.isNotBlank() -> event.timeNote
+                        hasAlarm -> "✓  Alarm set"
+                        else -> "＋  Set alarm"
+                    },
+                    hasAlarm
+                ).apply {
+                    isEnabled = event.timeNote.isBlank()
+                    setOnClickListener { if (event.timeNote.isBlank()) chooseEconomicAlarm(event) }
                 }, lp(0, 42).apply { weight = 1f; setMargins(0, dp(8), dp(4), 0) })
                 actions.addView(smallButton("Source ↗").apply {
                     setOnClickListener {
@@ -2018,10 +2035,10 @@ class MainActivity : AppCompatActivity() {
                 content.addView(card, lp(-1, -2).apply { setMargins(0, dp(3), 0, dp(8)) })
             }
         }
-        content.addView(text("Data: FinanceCalendar • Free calendar feed", 11f, muted).apply {
+        content.addView(text("Data: Forex Factory • public weekly calendar", 11f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(10), dp(4), dp(4))
-            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.financecalendar.com/api/"))) } }
+            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.forexfactory.com/calendar"))) } }
         })
         scroll.addView(content)
         root.addView(scroll, lp(-1, 0).apply { weight = 1f })
@@ -2031,65 +2048,20 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-    private fun showEconomicApiKeySettings() {
-        settingsVisible = true
-        settingsSubpageVisible = true
-        val root = base()
-        root.addView(text("Economic Calendar API Key", 23f).apply { typeface = Typeface.DEFAULT_BOLD })
-        root.addView(text("The News provider now requires an API key. Create a Finance Calendar account, request/activate API access, then paste your key here. The key stays on this device and is not committed to GitHub.", 13f, muted).apply {
-            setPadding(0, dp(8), 0, dp(14))
-        })
-        val input = EditText(this).apply {
-            hint = "Paste Finance Calendar API key"
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.getString("finance_calendar_api_key", ""))
-        }
-        val card = panel()
-        card.addView(input, lp(-1, 58))
-        root.addView(card, lp(-1, -2).apply { setMargins(0, 0, 0, dp(10)) })
-        root.addView(smallButton("Save API Key", true).apply {
-            setOnClickListener {
-                val value = input.text.toString().trim()
-                if (value.isBlank()) {
-                    prefs.edit().remove("finance_calendar_api_key").apply()
-                    Toast.makeText(this@MainActivity, "API key cleared.", Toast.LENGTH_SHORT).show()
-                } else {
-                    prefs.edit().putString("finance_calendar_api_key", value).apply()
-                    Toast.makeText(this@MainActivity, "API key saved on this device.", Toast.LENGTH_SHORT).show()
-                }
-                economicAttempted = false
-                economicError = null
-                economicEvents = emptyList()
-                showSettings()
-            }
-        }, lp(-1, 48).apply { setMargins(0, 0, 0, dp(10)) })
-        root.addView(text("Get API access: https://www.financecalendar.com/api/", 12f, accent).apply {
-            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.financecalendar.com/api/"))) }
-            setPadding(0, dp(4), 0, dp(14))
-        })
-        root.addView(Space(this), lp(1, 0).apply { weight = 1f })
-        root.addView(smallButton("Back to Settings").apply { setOnClickListener { showSettings() } }, lp(-1, 48))
-        addBottom(root, "settings")
-        setContentView(root)
-    }
-
     private fun loadEconomicEvents() {
         if (economicLoading) return
         economicLoading = true
         economicAttempted = true
         economicError = null
-        val from = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
-        val to = from.plusDays(30)
-        val apiKey = prefs.getString("finance_calendar_api_key", "").orEmpty()\n        EconomicCalendarRepository.load(from, to, apiKey) { result ->
+        val zone = java.time.ZoneId.of("America/New_York")
+        val from = java.time.LocalDate.now(zone)
+        val to = from.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        EconomicCalendarRepository.load(this, from, to) { result ->
             runOnUiThread {
                 economicLoading = false
                 result.onSuccess {
                     economicEvents = it
-                    economicError = if (it.isEmpty()) "The provider returned no scheduled events." else null
-                    // Keep the user's saved country filter even when the current feed
-                    // temporarily contains no events for it. A refresh must not silently
-                    // reset a preference the user deliberately selected.
+                    economicError = if (it.isEmpty()) "No scheduled events were returned for this week." else null
                 }.onFailure {
                     economicError = it.message ?: "Network error. Check your connection and try again."
                 }
@@ -2246,7 +2218,8 @@ class MainActivity : AppCompatActivity() {
             Triple("Open Market", "Broker candle starts at $openMarketValue", "market"),
             Triple("Clock Time Zone", clockTimeZoneSummary(), "time"),
             Triple("Theme", themeValue, "settings"),
-            Triple("Google Sheets Journal", sheetValue, "index"),\n            Triple("Economic Calendar API Key", if (prefs.getString("finance_calendar_api_key", "").orEmpty().isBlank()) "Required to load News" else "API key saved", "index"),
+            Triple("Google Sheets Journal", sheetValue, "index"),
+            Triple("Economic Calendar", "Forex Factory • public weekly feed", "index"),
             Triple("Open App on Notification", appValue, "forex"),
             Triple("Exact Alarm Permission", alarmValue, "time")
         )
@@ -2279,7 +2252,8 @@ class MainActivity : AppCompatActivity() {
                     "Open Market" -> chooseOpenMarket()
                     "Theme" -> showThemeSettings()
                     "Clock Time Zone" -> showTimeZoneSettings()
-                    "Google Sheets Journal" -> showGoogleSheetsSettings()\n                    "Economic Calendar API Key" -> showEconomicApiKeySettings()
+                    "Google Sheets Journal" -> showGoogleSheetsSettings()
+                    "Economic Calendar" -> showEconomicCalendar(refresh = true)
                     "Open App on Notification" -> chooseNotificationApp()
                     "Exact Alarm Permission" -> if (android.os.Build.VERSION.SDK_INT >= 31) {
                         startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
