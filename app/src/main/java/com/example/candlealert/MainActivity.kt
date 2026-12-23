@@ -1951,7 +1951,14 @@ class MainActivity : AppCompatActivity() {
                 val instant = runCatching { java.time.Instant.parse(event.timeUtc) }.getOrNull()
                 val impactOk = economicImpact == "All impact" || event.impact.equals(economicImpact, true)
                 val countryOk = economicCountry == "All countries" || eventRegionLabel(event) == economicCountry
-                instant != null && !instant.isBefore(now) && instant.isBefore(until) && impactOk && countryOk
+                val timeOk = if (event.timeNote.isNotBlank() && instant != null) {
+                    val eventDate = instant.atZone(zone).toLocalDate()
+                    !eventDate.isBefore(java.time.LocalDate.now(zone)) &&
+                        eventDate.isBefore(until.atZone(zone).toLocalDate())
+                } else {
+                    instant != null && !instant.isBefore(now) && instant.isBefore(until)
+                }
+                timeOk && impactOk && countryOk
             }
             content.addView(text("${filtered.size} scheduled events", 12f, muted).apply {
                 setPadding(dp(2), dp(6), dp(2), dp(8))
@@ -1959,7 +1966,7 @@ class MainActivity : AppCompatActivity() {
             if (filtered.isEmpty()) {
                 content.addView(panel().apply {
                     addView(text("No events match these filters", 16f).apply { gravity = Gravity.CENTER })
-                    addView(text("Try a wider date range or another impact level.", 12f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                    addView(text("Check the impact and country filters, then refresh.", 12f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
                 }, lp(-1, 100).apply { setMargins(0, dp(4), 0, dp(8)) })
             }
             filtered.forEach { event ->
@@ -2031,7 +2038,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(text("Data: Forex Factory • public weekly calendar", 11f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(10), dp(4), dp(4))
-            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.financecalendar.com/api/"))) } }
+            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.forexfactory.com/calendar"))) } }
         })
         scroll.addView(content)
         root.addView(scroll, lp(-1, 0).apply { weight = 1f })
