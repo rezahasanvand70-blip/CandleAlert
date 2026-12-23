@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.Context
+import android.util.Xml
 import android.content.pm.PackageManager
 import android.Manifest
 import android.media.RingtoneManager
@@ -23,6 +25,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.io.StringReader
+import java.time.LocalTime
+import java.time.format.DateTimeFormatterBuilder
+import org.xmlpull.v1.XmlPullParser
 import kotlin.concurrent.thread
 
 data class EconomicEvent(
@@ -36,117 +42,172 @@ data class EconomicEvent(
     val consensus: String,
     val previous: String,
     val actual: String,
-    val url: String
+    val url: String,
+    val timeNote: String = ""
 ) {
     fun epochMillis(): Long? = runCatching { Instant.parse(timeUtc).toEpochMilli() }.getOrNull()
     fun displayTime(zone: ZoneId): String {
         val instant = runCatching { Instant.parse(timeUtc) }.getOrNull() ?: return "Time not available"
-        return DateTimeFormatter.ofPattern("EEE, dd MMM • HH:mm", Locale.getDefault()).withZone(zone).format(instant)
+        val date = DateTimeFormatter.ofPattern("EEE, dd MMM", Locale.getDefault()).withZone(zone).format(instant)
+        return if (timeNote.isNotBlank()) "$date • $timeNote" else "$date • " + DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(zone).format(instant)
     }
     fun alarmKey(): String = id
 }
 
 object EconomicCalendarRepository {
-    private const val BASE = "https://www.financecalendar.com/wp-json/fc/v1/calendar"
+    private const val FEED_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
+    private const val CACHE_NAME = "forex_factory_calendar_cache"
+    private const val CACHE_XML = "weekly_xml"
+    private const val CACHE_TIME = "fetched_at"
+    // Forex Factory limits export downloads; refresh at most once per hour.
+    private const val CACHE_TTL_MS = 60L * 60L * 1000L
+    private val NEW_YORK = ZoneId.of("America/New_York")
+    private val feedTimeFormatter = DateTimeFormatterBuilder()
+        .parseCaseInsensitive()
+        .appendPattern("h:mma")
+        .toFormatter(Locale.US)
 
-    fun load(from: LocalDate, to: LocalDate, apiKey: String, callback: (Result<List<EconomicEvent>>) -> Unit) {
+    fun load(
+        context: Context,
+        from: LocalDate,
+        to: LocalDate,
+        callback: (Result<List<EconomicEvent>>) -> Unit
+    ) {
         thread(name = "economic-calendar") {
             val result = runCatching {
                 require(!to.isBefore(from)) { "Invalid date range" }
-                val url = URL("$BASE?from=$from&to=$to&limit=500")
-                val connection = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 12000
-                    readTimeout = 15000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "CandleAlert-Android")\n                    setRequestProperty("X-API-Key", apiKey.trim())
-                }
-                try {
-                    val status = connection.responseCode
-                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                    val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    check(status in 200..299) { "Calendar service returned HTTP $status" }
-                    parse(body)
-                } finally {
-                    connection.disconnect()
+                val cache = context.getSharedPreferences(CACHE_NAME, Context.MODE_PRIVATE)
+                val cachedXml = cache.getString(CACHE_XML, null)
+                val cachedAt = cache.getLong(CACHE_TIME, 0L)
+                val cacheIsFresh = !cachedXml.isNullOrBlank() &&
+                    System.currentTimeMillis() - cachedAt < CACHE_TTL_MS
+
+                if (cacheIsFresh) {
+                    parse(cachedXml!!)
+                } else {
+                    try {
+                        val downloaded = downloadFeed()
+                        val parsed = parse(downloaded) // Validate before replacing a good cache.
+                        cache.edit()
+                            .putString(CACHE_XML, downloaded)
+                            .putLong(CACHE_TIME, System.currentTimeMillis())
+                            .apply()
+                        parsed
+                    } catch (networkError: Exception) {
+                        // A temporary outage or provider throttle should not blank the News tab.
+                        if (!cachedXml.isNullOrBlank()) parse(cachedXml) else throw networkError
+                    }
                 }
             }
             callback(result)
         }
     }
 
-    private fun parse(body: String): List<EconomicEvent> {
-        val trimmed = body.trim()
-        val rootArray = if (trimmed.startsWith("[")) JSONArray(trimmed) else null
-        val root = if (rootArray == null) JSONObject(body) else JSONObject()
-        val events = rootArray ?: when {
-            root.optJSONArray("events") != null -> root.optJSONArray("events")!!
-            root.optJSONArray("data") != null -> root.optJSONArray("data")!!
-            root.optJSONArray("calendar") != null -> root.optJSONArray("calendar")!!
-            else -> JSONArray()
+    private fun downloadFeed(): String {
+        val connection = (URL(FEED_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/xml, text/xml;q=0.9, */*;q=0.8")
+            setRequestProperty("User-Agent", "CandleAlert-Android/1.5")
         }
-        return (0 until events.length()).mapNotNull { index ->
-            val o = events.optJSONObject(index) ?: return@mapNotNull null
-            val time = first(o, "time_utc", "datetime_utc", "date_utc", "datetime", "date", "release_time")
-            val normalizedTime = normalizeTime(time) ?: return@mapNotNull null
-            val title = first(o, "title", "name", "event", "event_name", "report_name")
-            if (title.isBlank()) return@mapNotNull null
-            val impactRaw = first(o, "impact", "importance", "impact_level")
-                .lowercase(Locale.US).replace(Regex("[_-]+"), " ").replace(Regex("\\s+"), " ").trim()
-            val impact = when (impactRaw) {
-                "3", "high", "red", "high impact" -> "high"
-                "2", "medium", "moderate", "orange", "medium impact" -> "medium"
-                "1", "low", "green", "low impact" -> "low"
-                else -> impactRaw.ifBlank { "unknown" }
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            check(status in 200..299) { "Calendar feed returned HTTP $status" }
+            check(body.contains("<weeklyevents", ignoreCase = true)) {
+                "Calendar provider did not return a valid weekly XML feed."
             }
-            // Keep ISO country codes separate from currency codes. The previous
-            // parser treated iso_country_code as a currency, which confused region
-            // classification whenever a feed supplied only country metadata.
-            val country = first(
-                o, "country", "country_name", "country_code", "countryCode",
-                "iso_country_code", "isoCountryCode", "region", "region_name"
-            )
-            val currency = first(
-                o, "currency", "currency_code", "currencyCode", "iso_currency_code",
-                "isoCurrencyCode", "ccy", "currency_symbol"
-            )
-            val url = first(o, "url", "source_url", "link").ifBlank { "https://www.financecalendar.com/" }
-            val id = first(o, "id", "event_id", "eventId", "slug")
-                .ifBlank { "${normalizedTime}_${title}_${country}_${currency}" }
-            EconomicEvent(
-                id = id,
-                title = title,
-                country = country.ifBlank { "Global / not specified" },
-                currency = currency,
-                impact = impact,
-                timeUtc = normalizedTime,
-                category = first(o, "category", "series", "type"),
-                consensus = first(o, "consensus", "forecast", "expected"),
-                previous = first(o, "prior", "previous", "previous_value"),
-                actual = first(o, "actual", "actual_value"),
-                url = url
-            )
-        }.distinctBy { it.id }.sortedBy { it.epochMillis() ?: Long.MAX_VALUE }
+            return body
+        } finally {
+            connection.disconnect()
+        }
     }
 
-    private fun first(o: JSONObject, vararg keys: String): String {
-        keys.forEach { key ->
-            val value = o.opt(key)
-            if (value != null && value != JSONObject.NULL) {
-                val s = value.toString().trim()
-                if (s.isNotBlank() && s != "null") return s
+    private fun parse(xml: String): List<EconomicEvent> {
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(StringReader(xml))
+        val allowed = setOf("title", "country", "date", "time", "impact", "forecast", "previous", "actual")
+        val parsed = mutableListOf<EconomicEvent>()
+        var fields: MutableMap<String, String>? = null
+        var rootSeen = false
+        var eventType = parser.eventType
+
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            when (eventType) {
+                XmlPullParser.START_TAG -> {
+                    val name = parser.name.lowercase(Locale.US)
+                    if (name == "weeklyevents") rootSeen = true
+                    if (name == "event") {
+                        fields = mutableMapOf()
+                    } else if (fields != null && name in allowed) {
+                        fields!![name] = parser.nextText().trim()
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name.equals("event", true)) {
+                        fields?.let { buildEvent(it) }?.let(parsed::add)
+                        fields = null
+                    }
+                }
             }
+            eventType = parser.next()
         }
-        return ""
+
+        check(rootSeen) { "Calendar provider returned an unsupported XML format." }
+        return parsed.distinctBy { it.id }.sortedBy { it.epochMillis() ?: Long.MAX_VALUE }
     }
 
-    private fun normalizeTime(raw: String): String? {
-        if (raw.isBlank()) return null
-        return runCatching { Instant.parse(raw).toString() }.getOrNull()
-            ?: runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toString() }.getOrNull()
-            ?: runCatching {
-                java.time.LocalDateTime.parse(raw.replace(" ", "T")).atZone(ZoneId.of("UTC")).toInstant().toString()
-            }.getOrNull()
+    private fun buildEvent(fields: Map<String, String>): EconomicEvent? {
+        val title = fields["title"].orEmpty().trim()
+        val dateRaw = fields["date"].orEmpty().trim()
+        val timeRaw = fields["time"].orEmpty().trim()
+        if (title.isBlank() || dateRaw.isBlank()) return null
+
+        val date = runCatching {
+            LocalDate.parse(dateRaw, DateTimeFormatter.ofPattern("MM-dd-uuuu", Locale.US))
+        }.getOrNull() ?: return null
+
+        val timeNote = when {
+            timeRaw.equals("All Day", true) -> "All day"
+            timeRaw.equals("Tentative", true) -> "Tentative"
+            timeRaw.isBlank() -> "Time not set"
+            else -> ""
+        }
+        val localTime = if (timeNote.isNotBlank()) {
+            LocalTime.MIDNIGHT
+        } else {
+            runCatching { LocalTime.parse(timeRaw.replace(" ", ""), feedTimeFormatter) }.getOrNull()
+                ?: return null
+        }
+        val timeUtc = date.atTime(localTime).atZone(NEW_YORK).toInstant().toString()
+
+        val currency = fields["country"].orEmpty().trim().uppercase(Locale.US)
+        val impactRaw = fields["impact"].orEmpty().trim().lowercase(Locale.US)
+        val impact = when (impactRaw) {
+            "high", "red" -> "high"
+            "medium", "moderate", "orange" -> "medium"
+            "low", "green" -> "low"
+            else -> impactRaw.ifBlank { "unknown" }
+        }
+        val id = listOf(dateRaw, timeRaw, currency, title).joinToString("_")
+        return EconomicEvent(
+            id = id,
+            title = title,
+            country = "Global / not specified",
+            currency = currency,
+            impact = impact,
+            timeUtc = timeUtc,
+            category = "",
+            consensus = fields["forecast"].orEmpty(),
+            previous = fields["previous"].orEmpty(),
+            actual = fields["actual"].orEmpty(),
+            url = "https://www.forexfactory.com/calendar",
+            timeNote = timeNote
+        )
     }
 }
 
