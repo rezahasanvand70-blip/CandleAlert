@@ -1943,7 +1943,9 @@ class MainActivity : AppCompatActivity() {
             val until = if (economicDays == 1) {
                 java.time.LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant()
             } else {
-                now.plusSeconds(economicDays * 86400L)
+                java.time.LocalDate.now(zone)
+                    .with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+                    .plusDays(1).atStartOfDay(zone).toInstant()
             }
             val filtered = economicEvents.filter { event ->
                 val instant = runCatching { java.time.Instant.parse(event.timeUtc) }.getOrNull()
