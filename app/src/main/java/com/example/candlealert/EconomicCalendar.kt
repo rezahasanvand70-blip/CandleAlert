@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.Context
 import android.util.Xml
 import android.content.pm.PackageManager
 import android.Manifest
