@@ -163,6 +163,7 @@ object TradingSessions {
 
     /** True when the session's local financial centre is operating on this date. */
     fun isTradingDate(name: String, instant: Instant): Boolean {
+        if (MarketHolidayCalendar.isGlobalForexClosure(instant)) return false
         val session = sessions.firstOrNull { it.name == name } ?: return false
         val marketDate = instant.atZone(ZoneId.of(session.zone)).toLocalDate()
         return MarketHolidayCalendar.sessionHours(
@@ -171,12 +172,14 @@ object TradingSessions {
     }
 
     fun isHoliday(name: String, instant: Instant): Boolean {
+        if (MarketHolidayCalendar.isGlobalForexClosure(instant)) return true
         val session = sessions.firstOrNull { it.name == name } ?: return false
         val marketDate = instant.atZone(ZoneId.of(session.zone)).toLocalDate()
         return MarketHolidayCalendar.isHoliday(session.name, marketDate)
     }
 
     fun isOpen(name: String, instant: Instant): Boolean {
+        if (MarketHolidayCalendar.isGlobalForexClosure(instant)) return false
         val session = sessions.firstOrNull { it.name == name } ?: return false
         val local = instant.atZone(ZoneId.of(session.zone))
         val hours = MarketHolidayCalendar.sessionHours(
