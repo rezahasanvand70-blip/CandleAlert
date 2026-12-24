@@ -46,6 +46,7 @@ class MarketHolidayCalendarTest {
         assertNull(MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 26), 8, 17))
         assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 27), 8, 17))
         assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 12, 24), 8, 17))
+        assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2028, 7, 3), 8, 17))
         assertEquals(8 to 17, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 30), 8, 17))
     }
 
