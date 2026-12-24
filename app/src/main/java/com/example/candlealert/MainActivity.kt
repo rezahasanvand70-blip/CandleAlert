@@ -75,6 +75,8 @@ class MainActivity : AppCompatActivity() {
         }
         showMissedEconomicReminderIfNeeded()
         TradingSessions.refreshFromSource(this) { notice ->
+            // Recompute the next alarm if the source refresh changed session boundaries.
+            Scheduler.scheduleNext(this)
             if (!notice.isNullOrBlank() && !isFinishing) {
                 AlertDialog.Builder(this)
                     .setTitle("Forex session schedule updated")
@@ -86,6 +88,10 @@ class MainActivity : AppCompatActivity() {
                     .show()
             }
         }
+        // Re-evaluate the next candle alert on every resume so today's local
+        // market holidays/early closes are reflected even if an older alarm exists.
+        Scheduler.scheduleNext(this)
+
         TradingSessions.consumePendingNotice(this)?.let { notice ->
             if (!isFinishing) AlertDialog.Builder(this)
                 .setTitle("Forex session schedule updated")
@@ -2533,7 +2539,7 @@ class MainActivity : AppCompatActivity() {
     private fun showSessions() {
         val root = base()
         root.addView(text("Trading Sessions", 23f))
-        root.addView(text("Select the Forex sessions used for alerts.", 14f, muted).apply {
+        root.addView(text("Select the Forex sessions used for alerts. Local weekends and public holidays automatically close each session.", 14f, muted).apply {
             setPadding(dp(0), dp(4), dp(0), dp(12))
         })
 
