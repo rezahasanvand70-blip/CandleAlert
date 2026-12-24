@@ -42,13 +42,13 @@ class MarketHolidayCalendarTest {
     }
 
     @Test
-    fun newYorkUsesNyseHolidaysAndEarlyCloses() {
+    fun newYorkUsesNyseFullDayHolidaysWithoutAssumingFxEarlyCloses() {
         assertNull(MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 1, 19), 8, 17))
         assertNull(MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 7, 3), 8, 17))
         assertNull(MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 26), 8, 17))
-        assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 27), 8, 17))
-        assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 12, 24), 8, 17))
-        assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2028, 7, 3), 8, 17))
+        // Exchange early-close days are not automatically spot-FX early-close days.
+        assertEquals(8 to 17, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 27), 8, 17))
+        assertEquals(8 to 17, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 12, 24), 8, 17))
         assertEquals(8 to 17, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 30), 8, 17))
     }
 
