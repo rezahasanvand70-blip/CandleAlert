@@ -22,7 +22,7 @@ object Scheduler {
             val trigger=when(mode){0->close-off;2->close+off;else->close}
             if(trigger>now){
                 val z=java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(trigger),java.time.ZoneId.systemDefault())
-                if(!inQuiet(z.toLocalDateTime(),p.getString("quiet","00:00-07:30")?:"00:00-07:30") && marketOpen(trigger,c)) return trigger
+                if(!inQuiet(z.toLocalDateTime(),p.getString("quiet","00:00-07:30")?:"00:00-07:30") && isMarketOpen(trigger,c)) return trigger
             }
             close+=period
         }
@@ -122,7 +122,7 @@ object Scheduler {
         return close
     }
 
-    private fun marketOpen(epoch: Long, c: Context): Boolean {
+    fun isMarketOpen(epoch: Long, c: Context): Boolean {
         val p = c.getSharedPreferences("prefs", 0)
         val market = p.getInt("market", 0)
         if (market == 1) return true
