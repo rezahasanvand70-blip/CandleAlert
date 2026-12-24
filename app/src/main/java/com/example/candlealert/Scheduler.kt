@@ -67,7 +67,7 @@ object Scheduler {
             if (trigger > now) {
                 val z = ZonedDateTime.ofInstant(Instant.ofEpochSecond(trigger), ZoneId.systemDefault())
                 val quiet = inQuiet(z.toLocalDateTime(), p.getString("quiet", "00:00-07:30") ?: "00:00-07:30")
-                val open = marketOpen(trigger, c)
+                val open = isMarketOpen(trigger, c)
 
                 if (!quiet && open) {
                     val triggerMs = trigger * 1000
