@@ -21,6 +21,7 @@ class MarketHolidayCalendarTest {
         assertNull(MarketHolidayCalendar.sessionHours("Tokyo", LocalDate.of(2026, 5, 6), 9, 18))
         assertNull(MarketHolidayCalendar.sessionHours("Tokyo", LocalDate.of(2026, 9, 22), 9, 18))
         assertNull(MarketHolidayCalendar.sessionHours("Tokyo", LocalDate.of(2026, 12, 31), 9, 18))
+        assertNotNull(MarketHolidayCalendar.sessionHours("Tokyo", LocalDate.of(2027, 1, 4), 9, 18))
         assertNotNull(MarketHolidayCalendar.sessionHours("Tokyo", LocalDate.of(2026, 5, 7), 9, 18))
     }
 
