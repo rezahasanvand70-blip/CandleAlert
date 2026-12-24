@@ -148,21 +148,43 @@ object TradingSessions {
     fun localInterval(session: Session, reference: Instant, displayZone: ZoneId): Pair<Float, Float> {
         val marketZone = ZoneId.of(session.zone)
         val marketDate = reference.atZone(marketZone).toLocalDate()
-        val start = ZonedDateTime.of(marketDate, LocalTime.of(session.startHour, 0), marketZone)
-        val endDate = if (session.endHour <= session.startHour) marketDate.plusDays(1) else marketDate
-        val end = ZonedDateTime.of(endDate, LocalTime.of(session.endHour % 24, 0), marketZone)
+        // On a holiday the clock keeps the usual boundaries only as a label anchor;
+        // AnalogClockView suppresses the colored activity arc for that date.
+        val hours = MarketHolidayCalendar.sessionHours(
+            session.name, marketDate, session.startHour, session.endHour
+        ) ?: (session.startHour to session.endHour)
+        val start = ZonedDateTime.of(marketDate, LocalTime.of(hours.first, 0), marketZone)
+        val endDate = if (hours.second <= hours.first) marketDate.plusDays(1) else marketDate
+        val end = ZonedDateTime.of(endDate, LocalTime.of(hours.second % 24, 0), marketZone)
         val a = start.toInstant().atZone(displayZone)
         val b = end.toInstant().atZone(displayZone)
         return Pair(a.hour + a.minute / 60f, b.hour + b.minute / 60f)
     }
 
+    /** True when the session's local financial centre is operating on this date. */
+    fun isTradingDate(name: String, instant: Instant): Boolean {
+        val session = sessions.firstOrNull { it.name == name } ?: return false
+        val marketDate = instant.atZone(ZoneId.of(session.zone)).toLocalDate()
+        return MarketHolidayCalendar.sessionHours(
+            session.name, marketDate, session.startHour, session.endHour
+        ) != null
+    }
+
+    fun isHoliday(name: String, instant: Instant): Boolean {
+        val session = sessions.firstOrNull { it.name == name } ?: return false
+        val marketDate = instant.atZone(ZoneId.of(session.zone)).toLocalDate()
+        return MarketHolidayCalendar.isHoliday(session.name, marketDate)
+    }
+
     fun isOpen(name: String, instant: Instant): Boolean {
         val session = sessions.firstOrNull { it.name == name } ?: return false
-        val time = instant.atZone(ZoneId.of(session.zone))
-        if (time.dayOfWeek == DayOfWeek.SATURDAY || time.dayOfWeek == DayOfWeek.SUNDAY) return false
-        val current = time.hour * 60 + time.minute
-        val start = session.startHour * 60
-        val end = session.endHour * 60
+        val local = instant.atZone(ZoneId.of(session.zone))
+        val hours = MarketHolidayCalendar.sessionHours(
+            session.name, local.toLocalDate(), session.startHour, session.endHour
+        ) ?: return false
+        val current = local.hour * 60 + local.minute
+        val start = hours.first * 60
+        val end = hours.second * 60
         return if (start < end) current in start until end else current >= start || current < end
     }
 
