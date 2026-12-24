@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 
 class MarketHolidayCalendarTest {
@@ -49,6 +50,14 @@ class MarketHolidayCalendarTest {
         assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 12, 24), 8, 17))
         assertEquals(8 to 13, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2028, 7, 3), 8, 17))
         assertEquals(8 to 17, MarketHolidayCalendar.sessionHours("New York", LocalDate.of(2026, 11, 30), 8, 17))
+    }
+
+    @Test
+    fun christmasAndNewYearAreGlobalForexClosures() {
+        assertEquals(true, MarketHolidayCalendar.isGlobalForexClosure(Instant.parse("2026-12-25T16:00:00Z")))
+        assertEquals(true, MarketHolidayCalendar.isGlobalForexClosure(Instant.parse("2027-01-01T16:00:00Z")))
+        assertEquals(false, MarketHolidayCalendar.isGlobalForexClosure(Instant.parse("2026-12-24T16:00:00Z")))
+        assertEquals(false, MarketHolidayCalendar.isGlobalForexClosure(Instant.parse("2026-12-26T16:00:00Z")))
     }
 
     @Test
