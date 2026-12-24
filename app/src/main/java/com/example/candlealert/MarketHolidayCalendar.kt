@@ -36,12 +36,9 @@ object MarketHolidayCalendar {
         if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) return null
         if (isHoliday(sessionName, date)) return null
 
-        val end = when (sessionName) {
-            // NYSE full-day holidays plus common 1:00 p.m. early-close days.
-            "New York" -> newYorkEarlyCloseHour(date) ?: regularEndHour
-            else -> regularEndHour
-        }
-        return regularStartHour to end
+        // Early-close hours differ by Forex broker and instrument. Do not copy
+        // stock-exchange early closes into a spot-FX session without a broker schedule.
+        return regularStartHour to regularEndHour
     }
 
     fun isHoliday(sessionName: String, date: LocalDate): Boolean =
@@ -212,30 +209,6 @@ object MarketHolidayCalendar {
         }
     }
 
-    private fun newYorkEarlyCloseHour(date: LocalDate): Int? {
-        // NYSE/Nasdaq typically close at 1:00 p.m. ET on the Friday after
-        // Thanksgiving and on weekday Christmas Eve. The official NYSE calendar
-        // also specifies the Thanksgiving Friday early close.
-        val fridayAfterThanksgiving =
-            nthWeekday(date.year, Month.NOVEMBER, DayOfWeek.THURSDAY, 4).plusDays(1)
-        if (date == fridayAfterThanksgiving) return 13
-
-        if (date.month == Month.DECEMBER && date.dayOfMonth == 24 &&
-            date.dayOfWeek != DayOfWeek.SATURDAY &&
-            date.dayOfWeek != DayOfWeek.SUNDAY &&
-            !isHoliday("New York", date)
-        ) return 13
-
-        // The NYSE calendar also specifies a 1:00 p.m. close on July 3
-        // when that date is a regular weekday trading day (for example 2028).
-        if (date.month == Month.JULY && date.dayOfMonth == 3 &&
-            date.dayOfWeek != DayOfWeek.SATURDAY &&
-            date.dayOfWeek != DayOfWeek.SUNDAY &&
-            !isHoliday("New York", date)
-        ) return 13
-
-        return null
-    }
 
     private fun withWeekendSubstitutes(baseDates: Set<LocalDate>): Set<LocalDate> {
         val result = baseDates.toMutableSet()
