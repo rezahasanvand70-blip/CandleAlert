@@ -18,6 +18,11 @@ import java.time.Month
  */
 object MarketHolidayCalendar {
 
+    // nextTrigger can evaluate many candidate candle times while searching for the
+    // next open session. Cache each centre/year calendar to avoid rebuilding date sets
+    // inside that loop and on every clock redraw.
+    private val holidayCache = mutableMapOf<Pair<String, Int>, Set<LocalDate>>()
+
     /**
      * Returns the session hours for a local market date.
      * A null result means the session is closed for the whole local date.
@@ -39,16 +44,22 @@ object MarketHolidayCalendar {
         return regularStartHour to end
     }
 
-    fun isHoliday(sessionName: String, date: LocalDate): Boolean {
-        return when (sessionName) {
-            "Sydney" -> date in sydneyHolidays(date.year)
-            "Tokyo" -> date in tokyoHolidays(date.year)
-            "Frankfurt" -> date in frankfurtHolidays(date.year)
-            "London" -> date in londonHolidays(date.year)
-            "New York" -> date in newYorkHolidays(date.year)
-            else -> false
+    fun isHoliday(sessionName: String, date: LocalDate): Boolean =
+        date in holidaysFor(sessionName, date.year)
+
+    private fun holidaysFor(sessionName: String, year: Int): Set<LocalDate> =
+        synchronized(holidayCache) {
+            holidayCache.getOrPut(sessionName to year) {
+                when (sessionName) {
+                    "Sydney" -> sydneyHolidays(year)
+                    "Tokyo" -> tokyoHolidays(year)
+                    "Frankfurt" -> frankfurtHolidays(year)
+                    "London" -> londonHolidays(year)
+                    "New York" -> newYorkHolidays(year)
+                    else -> emptySet()
+                }
+            }
         }
-    }
 
     private fun sydneyHolidays(year: Int): Set<LocalDate> {
         val easter = easterSunday(year)
