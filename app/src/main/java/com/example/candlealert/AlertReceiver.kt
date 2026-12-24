@@ -10,6 +10,15 @@ import java.util.*
 
 class AlertReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent?) {
+        // An alarm can survive an app update or be delivered late after a session closes.
+        // Re-check the actual market calendar at delivery time before recording history
+        // or showing any notification.
+        val currentEpoch = System.currentTimeMillis() / 1000L
+        if (!Scheduler.isMarketOpen(currentEpoch, c)) {
+            Scheduler.scheduleNext(c)
+            return
+        }
+
         val p = c.getSharedPreferences("prefs", 0)
         val now = SimpleDateFormat("yyyy-MM-dd  HH:mm:ss", Locale.getDefault()).format(Date())
 

@@ -152,8 +152,13 @@ class AnalogClockView(
             val local = sessionLocalInterval(session, now)
             val mid = midpointAngle(local.first, local.second)
             val angleDeg = mid * 15f - 90f
+            val sessionTradingToday = TradingSessions.isTradingDate(session.name, now.toInstant())
             labelPaint.color = 0xFFFFFFFF.toInt()
-            labelPaint.alpha = if (selected.contains(session.name)) 250 else 75
+            labelPaint.alpha = when {
+                selected.contains(session.name) && sessionTradingToday -> 250
+                selected.contains(session.name) -> 90
+                else -> 45
+            }
             labelPaint.textAlign = Paint.Align.CENTER
 
             val path = Path()
@@ -204,6 +209,10 @@ class AnalogClockView(
         ringTrack.strokeWidth = width
         ringTrack.alpha = if (darkTheme) 150 else 125
         canvas.drawCircle(cx, cy, rr, ringTrack)
+
+        // Keep the band unfilled on the market's local weekends and official holidays.
+        // This makes the clock reflect that today's session is not operating.
+        if (!TradingSessions.isTradingDate(session.name, now.toInstant())) return
 
         val local = sessionLocalInterval(session, now)
         sessionPaint.color = session.color
