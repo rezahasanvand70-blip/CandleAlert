@@ -86,8 +86,12 @@ object MarketHolidayCalendar {
             nthWeekday(year, Month.SEPTEMBER, DayOfWeek.MONDAY, 3), // Respect for the Aged Day
             nthWeekday(year, Month.OCTOBER, DayOfWeek.MONDAY, 2), // Sports Day
             LocalDate.of(year, 3, japaneseVernalEquinoxDay(year)),
-            LocalDate.of(year, 9, japaneseAutumnalEquinoxDay(year)),
-            // JPX/banks are closed around the turn of the year.
+            LocalDate.of(year, 9, japaneseAutumnalEquinoxDay(year))
+        )
+
+        // JPX/banks are closed around the turn of the year. Keep these operational
+        // closures separate from national holidays so they do not generate substitute days.
+        val yearEndBankClosures = setOf(
             LocalDate.of(year, 1, 2),
             LocalDate.of(year, 1, 3),
             LocalDate.of(year, 12, 31)
@@ -123,7 +127,7 @@ object MarketHolidayCalendar {
                 date = date.plusDays(1)
             }
         }
-        return observed
+        return observed + yearEndBankClosures
     }
 
     private fun frankfurtHolidays(year: Int): Set<LocalDate> {
