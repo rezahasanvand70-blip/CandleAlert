@@ -47,6 +47,16 @@ object MarketHolidayCalendar {
     fun isHoliday(sessionName: String, date: LocalDate): Boolean =
         date in holidaysFor(sessionName, date.year)
 
+    /**
+     * Full-day global FX closures use the New York trading-day convention.
+     * Regional holidays are still handled independently for each session.
+     */
+    fun isGlobalForexClosure(instant: java.time.Instant): Boolean {
+        val newYorkDate = instant.atZone(java.time.ZoneId.of("America/New_York")).toLocalDate()
+        return (newYorkDate.month == Month.DECEMBER && newYorkDate.dayOfMonth == 25) ||
+            (newYorkDate.month == Month.JANUARY && newYorkDate.dayOfMonth == 1)
+    }
+
     private fun holidaysFor(sessionName: String, year: Int): Set<LocalDate> =
         synchronized(holidayCache) {
             holidayCache.getOrPut(sessionName to year) {
