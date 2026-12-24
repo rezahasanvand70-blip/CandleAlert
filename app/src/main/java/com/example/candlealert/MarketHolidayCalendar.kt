@@ -201,11 +201,12 @@ object MarketHolidayCalendar {
             !isHoliday("New York", date)
         ) return 13
 
-        // When Independence Day is observed on Monday, the preceding Friday
-        // may run on shortened holiday-eve hours.
-        val independence = LocalDate.of(date.year, 7, 4)
-        if (independence.dayOfWeek == DayOfWeek.SUNDAY &&
-            date == independence.minusDays(2)
+        // The NYSE calendar also specifies a 1:00 p.m. close on July 3
+        // when that date is a regular weekday trading day (for example 2028).
+        if (date.month == Month.JULY && date.dayOfMonth == 3 &&
+            date.dayOfWeek != DayOfWeek.SATURDAY &&
+            date.dayOfWeek != DayOfWeek.SUNDAY &&
+            !isHoliday("New York", date)
         ) return 13
 
         return null
